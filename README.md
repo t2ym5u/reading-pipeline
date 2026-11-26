@@ -2,21 +2,22 @@
 
 > ⚠️ **Not stable — tested on Kobo only.** The KOReader side relies on [opdsdir](https://github.com/t2ym5u/koreader-plugins/tree/master/opdsdir.koplugin), an experimental monkey-patch plugin. The pipeline itself (GitHub Actions) is stable for general use.
 
-A personal reading pipeline: save articles or EPUBs from anywhere, read them on your e-reader.
+A personal reading pipeline: save articles from anywhere as EPUBs, read them on your e-reader.
 
 ```
 [Mobile / Desktop]
   save.html / manage.html (GitHub Pages PWA)
        ↓
 [GitHub API]
-  repository_dispatch (articles)
-  Contents API        (EPUBs)
+  repository_dispatch (URL + destinations)
        ↓
 [GitHub Actions]
-  fetch article → EPUB (trafilatura + pandoc)
-  rename to UUID
-  encrypt (AES-256-CBC)
-  update encrypted catalog (OPDS)
+  fetch article → EPUB (trafilatura + pandoc), named "Title - site.epub"
+       ↓ one or both destinations
+  ├─ koofr (default): plain EPUB uploaded over WebDAV, nothing committed
+  │     ↓
+  │   [KOReader — cloud storage (WebDAV)]
+  └─ github-pages: rename to UUID, encrypt (AES-256-CBC), update encrypted catalog (OPDS)
        ↓
 [GitHub Pages]
   serves catalog.xml.enc + library/*.epub (encrypted)
@@ -32,7 +33,7 @@ A personal reading pipeline: save articles or EPUBs from anywhere, read them on 
 ## Features
 
 - **Save articles** from any browser or app (iOS Share Sheet, bookmarklet, web page)
-- **Upload EPUBs** directly from mobile or desktop
+- **Choose the destination per article** — Koofr (default) and/or the encrypted GitHub Pages library
 - **Manage library** — list and delete files from the web interface
 - **AES-256 encryption** — filenames (UUID), content, index and catalog are all encrypted
 - **OPDS catalog** — transparent integration with KOReader's built-in browser
@@ -61,7 +62,7 @@ Three pages are served as a PWA from GitHub Pages:
 | Page | URL | Purpose |
 |---|---|---|
 | `index.html` | `/reading-pipeline/` | Home — links to the two tools + shows last update date |
-| `save.html` | `/reading-pipeline/save.html` | Save an article URL or upload an EPUB |
+| `save.html` | `/reading-pipeline/save.html` | Save an article URL, choosing Koofr and/or GitHub Pages |
 | `manage.html` | `/reading-pipeline/manage.html` | List and delete files from the library |
 
 **`index.html`** fetches the date of the last commit to `main` from the GitHub API and displays it as a version indicator ("Mis à jour le…").
@@ -77,7 +78,7 @@ Create a **fine-grained personal access token** scoped to the `reading-pipeline`
 | Permission | Value | Used by |
 |---|---|---|
 | Actions | Read and write | `save.html` (article dispatch) |
-| Contents | Read and write | `save.html` (EPUB upload) · `manage.html` (list + delete) |
+| Contents | Read and write | `save.html` (article dispatch) · `manage.html` (list + delete) |
 
 > Issues permission is **not** required. Articles are sent via `repository_dispatch`, whose payload is never publicly visible even on a public repository.
 
@@ -107,21 +108,27 @@ Body:    {"event_type":"fetch-article","client_payload":{"url":"<URL>"}}
 curl -X POST \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"event_type":"fetch-article","client_payload":{"url":"https://example.com/article"}}' \
+  -d '{"event_type":"fetch-article","client_payload":{"url":"https://example.com/article","destinations":["koofr","github-pages"]}}' \
   https://api.github.com/repos/<owner>/reading-pipeline/dispatches
 ```
 
-### EPUBs
+### Destinations
 
-**Mobile / Desktop:** Open `save.html` → EPUB section → pick file.
-The filename is replaced by a UUID before upload; the commit message is generic (`add: new epub`).
+`client_payload.destinations` lists where the EPUB goes: `koofr`, `github-pages`, or both.
+When it is absent (iOS Shortcut, or the `curl` call above without that field), the article
+goes to **Koofr only**.
 
-**Command line:**
-```bash
-cp mybook.epub library/
-git add library/mybook.epub && git commit -m "add: new epub" && git push
-# catalog.yml automatically renames to UUID and encrypts
-```
+| Destination | What is sent | Committed to the repo |
+|---|---|---|
+| `koofr` | Plain EPUB named `Title - site.epub`, in the `KOOFR_FOLDER` folder (default `Articles`) | No |
+| `github-pages` | Encrypted EPUB under a UUID, listed in the encrypted OPDS catalog | Yes |
+
+Koofr needs two repository secrets, `KOOFR_USER` and `KOOFR_APP_PASSWORD` (see [SETUP.md](SETUP.md)).
+
+### Existing EPUBs
+
+Drop them directly into Koofr: the app no longer uploads EPUBs. Uploading through the GitHub
+Contents API committed the readable file to the public repo before `catalog.yml` encrypted it.
 
 ### Managing the library
 
@@ -148,7 +155,7 @@ The key never appears in the repo or in git history. It lives in GitHub Secrets 
 - Article URLs (in encrypted `index.tsv.enc` and in `repository_dispatch` payload)
 - Titles (in encrypted `catalog.xml.enc` and `index.tsv.enc`)
 - EPUB filenames (UUID)
-- Git commit messages (`add: new article` / `add: new epub` / `remove: epub`)
+- Git commit messages (`add: new article` / `remove: epub`)
 
 **Threat model:** protects against casual browsing of the public repo. Does not protect against someone with physical access to the device (key is stored in plaintext in KOReader settings).
 
@@ -164,6 +171,7 @@ The key never appears in the repo or in git history. It lives in GitHub Secrets 
 | Client-side decryption | WebCrypto API (PBKDF2-SHA256 + AES-CBC) |
 | Catalog format | [OPDS](https://specs.opds.io/) (Atom XML) |
 | Hosting | GitHub Actions + GitHub Pages |
+| Personal storage | [Koofr](https://koofr.eu/) over WebDAV |
 | E-reader integration | KOReader + [opdsdir plugin](https://github.com/t2ym5u/koreader-plugins/tree/master/opdsdir.koplugin) |
 
 ---
@@ -184,6 +192,5 @@ The key never appears in the repo or in git history. It lives in GitHub Secrets 
 ## Limitations
 
 - Articles behind paywalls or requiring JavaScript won't be extracted
-- GitHub Contents API upload limit: ~75 MB (base64 overhead)
-- Git history may contain unencrypted files from before the secret was set
+- Git history may contain unencrypted files from before the secret was set, and EPUBs uploaded through the former `save.html` EPUB form (committed readable, encrypted afterwards)
 - The opdsdir KOReader plugin is not stable and only tested on Kobo

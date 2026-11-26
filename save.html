@@ -82,41 +82,17 @@
     .input::placeholder { color: #afb8c1; }
     .input:focus { border-color: #2da44e; box-shadow: 0 0 0 3px rgba(45,164,78,.14); }
 
-    /* ── File picker ─────────────────────────────────── */
-    .file-wrap { position: relative; }
-    .file-raw {
-      position: absolute; inset: 0;
-      opacity: 0; cursor: pointer;
-      width: 100%; height: 100%;
-    }
-    .file-face {
+    /* ── Destinations ────────────────────────────────── */
+    fieldset { border: none; margin-top: .875rem; }
+    legend { font-size: .82rem; font-weight: 600; margin-bottom: .4rem; }
+    .dest {
       display: flex; align-items: center; gap: .5rem;
-      padding: .55rem .75rem;
-      border: 1.5px dashed #d0d7de;
-      border-radius: 6px;
-      background: #fafbfc;
-      font-size: .875rem;
-      color: #656d76;
-      transition: border-color .15s, background .15s;
-      min-height: 2.5rem;
+      font-size: .9rem; font-weight: 400;
+      margin: 0; padding: .3rem 0;
+      cursor: pointer;
     }
-    .file-wrap:hover .file-face { border-color: #afb8c1; }
-    .file-face.has-file {
-      border-style: solid; border-color: #2da44e;
-      background: #f0fdf4; color: #1f2328;
-    }
-
-    /* ── Progress ────────────────────────────────────── */
-    progress {
-      -webkit-appearance: none; appearance: none;
-      display: block; width: 100%; height: 4px;
-      border: none; border-radius: 2px;
-      background: #eaeef2;
-      margin-top: .75rem;
-    }
-    progress::-webkit-progress-bar { background: #eaeef2; border-radius: 2px; }
-    progress::-webkit-progress-value { background: #2da44e; border-radius: 2px; transition: width .25s ease; }
-    progress::-moz-progress-bar { background: #2da44e; border-radius: 2px; }
+    .dest input { width: 1rem; height: 1rem; accent-color: #2da44e; }
+    .dest small { color: #656d76; font-size: .78rem; }
 
     /* ── Buttons ─────────────────────────────────────── */
     .btn {
@@ -177,9 +153,7 @@
       .card { background: #161b22; border-color: #30363d; }
       .input { background: #0d1117; border-color: #30363d; color: #e6edf3; }
       .input:focus { border-color: #3fb950; box-shadow: 0 0 0 3px rgba(63,185,80,.15); }
-      .file-face { background: #0d1117; border-color: #30363d; color: #8b949e; }
-      .file-face.has-file { background: #0f2318; border-color: #3fb950; color: #e6edf3; }
-      progress::-webkit-progress-bar { background: #30363d; }
+      .dest small { color: #8b949e; }
       .help-body { background: #161b22; border-color: #30363d; color: #8b949e; }
       code { background: #21262d; color: #e6edf3; }
       .back, summary { color: #8b949e; }
@@ -204,24 +178,19 @@
       <p class="card-label">📰 Article</p>
       <label for="url">URL</label>
       <input id="url" type="url" class="input" placeholder="https://…">
+      <fieldset>
+        <legend>Envoyer vers</legend>
+        <label class="dest">
+          <input type="checkbox" name="dest" value="koofr" checked>
+          Koofr <small>EPUB en clair, nommé « Titre - site »</small>
+        </label>
+        <label class="dest">
+          <input type="checkbox" name="dest" value="github-pages">
+          GitHub Pages <small>catalogue OPDS chiffré</small>
+        </label>
+      </fieldset>
       <button id="btn-article" class="btn btn-green" onclick="saveArticle()">Sauvegarder</button>
       <div id="status-article" class="status" style="display:none"></div>
-    </div>
-
-    <!-- EPUB -->
-    <div class="card">
-      <p class="card-label">📚 EPUB</p>
-      <label>Fichier</label>
-      <div class="file-wrap">
-        <input id="epub" type="file" accept=".epub,.mobi,.pdf" class="file-raw">
-        <div class="file-face" id="file-face">
-          <span>📄</span>
-          <span id="file-name">Choisir un fichier…</span>
-        </div>
-      </div>
-      <progress id="progress" max="100" style="display:none"></progress>
-      <button id="btn-epub" class="btn btn-green" onclick="uploadEpub()">Uploader</button>
-      <div id="status-epub" class="status" style="display:none"></div>
     </div>
 
     <details>
@@ -229,8 +198,9 @@
       <div class="help-body">
         <strong>Settings → Developer settings → Fine-grained tokens</strong><br>
         Repo <code>reading-pipeline</code> :<br>
-        • <code>Actions: Read and write</code> (articles)<br>
-        • <code>Contents: Read and write</code> (EPUBs)<br><br>
+        • <code>Actions: Read and write</code><br>
+        • <code>Contents: Read and write</code><br><br>
+        Pour déposer un EPUB existant, le mettre directement sur Koofr.<br><br>
         Le token est stocké dans <code>localStorage</code>.
       </div>
     </details>
@@ -250,18 +220,6 @@
       if (e.key === 'Enter') saveArticle();
     });
 
-    document.getElementById('epub').addEventListener('change', e => {
-      const file = e.target.files[0];
-      const face = document.getElementById('file-face');
-      if (file) {
-        document.getElementById('file-name').textContent = file.name;
-        face.classList.add('has-file');
-      } else {
-        document.getElementById('file-name').textContent = 'Choisir un fichier…';
-        face.classList.remove('has-file');
-      }
-    });
-
     function getToken() {
       const t = document.getElementById('token').value.trim();
       if (t) localStorage.setItem('rp_gh_token', t);
@@ -279,6 +237,12 @@
       const token = getToken();
       const url   = document.getElementById('url').value.trim();
       if (!token || !url) return;
+      const destinations = [...document.querySelectorAll('input[name="dest"]:checked')]
+        .map(el => el.value);
+      if (!destinations.length) {
+        setStatus('status-article', false, '❌ Choisir au moins une destination');
+        return;
+      }
 
       const btn = document.getElementById('btn-article');
       btn.disabled = true;
@@ -289,7 +253,7 @@
         const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/dispatches`, {
           method:  'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body:    JSON.stringify({ event_type: 'fetch-article', client_payload: { url } }),
+          body:    JSON.stringify({ event_type: 'fetch-article', client_payload: { url, destinations } }),
         });
         if (res.status === 204) {
           setStatus('status-article', true, '✅ En cours de traitement — vérifier l\'onglet Actions');
@@ -304,67 +268,6 @@
 
       btn.disabled = false;
       btn.textContent = 'Sauvegarder';
-    }
-
-    async function uploadEpub() {
-      const token = getToken();
-      const file  = document.getElementById('epub').files[0];
-      if (!token || !file) return;
-
-      const btn      = document.getElementById('btn-epub');
-      const progress = document.getElementById('progress');
-      btn.disabled = true;
-      btn.textContent = 'Lecture…';
-      progress.style.display = 'block';
-      progress.value = 5;
-      document.getElementById('status-epub').style.display = 'none';
-
-      try {
-        const base64 = await toBase64(file);
-        progress.value = 30;
-        btn.textContent = 'Upload…';
-
-        const filename = crypto.randomUUID() + '.epub';
-        const apiUrl   = `https://api.github.com/repos/${OWNER}/${REPO}/contents/library/${filename}`;
-        const headers  = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-
-        // Fetch SHA if file already exists (required by GitHub API for updates)
-        let sha;
-        const check = await fetch(apiUrl, { headers });
-        if (check.status === 200) sha = (await check.json()).sha;
-        progress.value = 70;
-
-        const body = { message: 'add: new epub', content: base64 };
-        if (sha) body.sha = sha;
-
-        const res  = await fetch(apiUrl, { method: 'PUT', headers, body: JSON.stringify(body) });
-        progress.value = 100;
-        const data = await res.json();
-
-        if (res.ok) {
-          setStatus('status-epub', true, '✅ EPUB uploadé — catalogue mis à jour dans ~1 min');
-          document.getElementById('epub').value = '';
-          document.getElementById('file-name').textContent = 'Choisir un fichier…';
-          document.getElementById('file-face').classList.remove('has-file');
-        } else {
-          setStatus('status-epub', false, `❌ ${data.message}`);
-        }
-      } catch (e) {
-        setStatus('status-epub', false, `❌ ${e.message}`);
-      }
-
-      progress.style.display = 'none';
-      btn.disabled = false;
-      btn.textContent = 'Uploader';
-    }
-
-    function toBase64(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload  = e => resolve(e.target.result.split(',')[1]);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
     }
 
     if ('serviceWorker' in navigator)

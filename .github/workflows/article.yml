@@ -32,14 +32,81 @@ jobs:
           pip install trafilatura
           sudo apt-get install -y pandoc
 
+      - name: Choose destinations
+        id: dest
+        env:
+          # toJSON so an absent field arrives as `null` instead of an empty
+          # string, and so nothing from the payload is pasted into the script.
+          REQUESTED: ${{ toJSON(github.event.client_payload.destinations) }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, sys
+          requested = json.loads(os.environ.get("REQUESTED") or "null")
+          # No choice sent (bookmarklet, iOS shortcut, curl): Koofr.
+          if requested is None:
+              requested = ["koofr"]
+          elif isinstance(requested, str):
+              requested = [p.strip() for p in requested.split(",") if p.strip()]
+          known = {"koofr", "github-pages"}
+          unknown = sorted(set(map(str, requested)) - known)
+          if unknown:
+              sys.exit(f"::error::Unknown destination(s): {', '.join(unknown)}")
+          if not requested:
+              sys.exit("::error::No destination selected")
+          print("Destinations:", ", ".join(sorted(set(requested))))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"koofr={'true' if 'koofr' in requested else 'false'}\n")
+              fh.write(f"pages={'true' if 'github-pages' in requested else 'false'}\n")
+          EOF
+
       - name: Fetch article
         id: fetch
         env:
           ARTICLE_URL: ${{ github.event.client_payload.url }}
-        run: python scripts/fetch.py "$ARTICLE_URL"
+          TO_PAGES: ${{ steps.dest.outputs.pages }}
+        run: |
+          # The readable EPUB is built outside the checkout, so the
+          # `git add -A` below can never pick it up. Only the copy made by
+          # --library (UUID name, encrypted next) is published.
+          args=(--out "$RUNNER_TEMP/out")
+          [ "$TO_PAGES" = "true" ] && args+=(--library library)
+          python scripts/fetch.py "$ARTICLE_URL" "${args[@]}"
+
+      - name: Send to Koofr
+        if: steps.dest.outputs.koofr == 'true'
+        env:
+          KOOFR_USER: ${{ secrets.KOOFR_USER }}
+          KOOFR_APP_PASSWORD: ${{ secrets.KOOFR_APP_PASSWORD }}
+          KOOFR_FOLDER: ${{ vars.KOOFR_FOLDER || 'Articles' }}
+          EPUB_PATH: ${{ steps.fetch.outputs.epub_path }}
+          EPUB_NAME: ${{ steps.fetch.outputs.epub_name }}
+        run: |
+          if [ -z "$KOOFR_USER" ] || [ -z "$KOOFR_APP_PASSWORD" ]; then
+            echo "::error::KOOFR_USER and KOOFR_APP_PASSWORD secrets are required for Koofr"
+            exit 1
+          fi
+          # Credentials go through a netrc file, not the command line, so they
+          # never show up in the runner's process list.
+          netrc="$RUNNER_TEMP/koofr.netrc"
+          ( umask 077
+            printf 'machine app.koofr.net login %s password %s\n' \
+              "$KOOFR_USER" "$KOOFR_APP_PASSWORD" > "$netrc" )
+          enc() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+          dir="https://app.koofr.net/dav/Koofr/$(enc "${KOOFR_FOLDER#/}")"
+
+          # Create the folder if needed: 201 = created, 405 = already there.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --netrc-file "$netrc" -X MKCOL "$dir/")
+          case "$code" in
+            201|405) ;;
+            *) echo "::error::Cannot create Koofr folder '$KOOFR_FOLDER' (HTTP $code)"; exit 1 ;;
+          esac
+
+          curl --fail-with-body -sS --netrc-file "$netrc" \
+            -T "$EPUB_PATH" "$dir/$(enc "$EPUB_NAME")"
+          echo "Sent to Koofr: $KOOFR_FOLDER/$EPUB_NAME"
 
       - name: Encrypt EPUB
-        if: env.EPUB_ENCRYPT_KEY != ''
+        if: steps.dest.outputs.pages == 'true' && env.EPUB_ENCRYPT_KEY != ''
         run: |
           epub="library/${{ steps.fetch.outputs.epub_filename }}"
           if [ "$(head -c 8 "$epub")" = "Salted__" ]; then
@@ -52,12 +119,13 @@ jobs:
             echo "::error::$epub is not encrypted"; exit 1; }
 
       - name: Update catalog
+        if: steps.dest.outputs.pages == 'true'
         env:
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: python scripts/update_catalog.py
 
       - name: Verify nothing plaintext is about to be committed
-        if: env.EPUB_ENCRYPT_KEY != ''
+        if: steps.dest.outputs.pages == 'true' && env.EPUB_ENCRYPT_KEY != ''
         run: |
           # A key is configured, so anything readable reaching the commit below
           # would be published readable by anyone. Fail instead: publishing in
@@ -80,6 +148,7 @@ jobs:
           exit $fail
 
       - name: Commit and push
+        if: steps.dest.outputs.pages == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

@@ -1,4 +1,4 @@
-const CACHE = 'rp-v1';
+const CACHE = 'rp-v2'; // bump whenever a cached page changes, or installed apps keep the old one
 const ASSETS = [
   '/reading-pipeline/save.html',
   '/reading-pipeline/manifest.json',

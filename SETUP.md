@@ -21,7 +21,21 @@ Settings → Developer settings → Personal access tokens → Fine-grained toke
 - Repository : `reading-pipeline`
 - Permissions :
   - **Issues → Read and write** (articles)
-  - **Contents → Read and write** (EPUBs)
+  - **Contents → Read and write** (articles, gestion de la bibliothèque)
+
+## 4 bis. Koofr (destination par défaut)
+
+1. Sur Koofr, dans les préférences du compte, générer un **mot de passe d'application**
+   (distinct du mot de passe du compte, révocable à tout moment).
+2. Sur GitHub : Settings → Secrets and variables → Actions
+   - Secret `KOOFR_USER` : l'adresse e-mail du compte Koofr
+   - Secret `KOOFR_APP_PASSWORD` : le mot de passe d'application
+   - Variable (facultative) `KOOFR_FOLDER` : dossier de dépôt, `Articles` par défaut
+3. Dans KOReader : **Stockage cloud → Ajouter → WebDAV**
+   - Adresse : `https://app.koofr.net/dav/Koofr/Articles`
+   - Identifiant et mot de passe : les mêmes que ci-dessus
+
+Les EPUB existants se déposent directement dans Koofr, sans passer par ce dépôt.
 
 ---
 
@@ -44,31 +58,6 @@ Crée un Raccourci dans l'app **Raccourcis** avec ces actions dans l'ordre :
 ```
 
 Nomme-le **"Save to Reading"** → apparaît dans la feuille de partage de Safari et Chrome.
-
----
-
-## 6. iOS — Raccourci pour uploader un EPUB
-
-Crée un second Raccourci **"Upload EPUB"** :
-
-```
-1. [Recevoir] "Reçoit" → Fichiers → depuis la feuille de partage
-2. [Obtenir le nom] du fichier reçu  → stocke dans "Nom"
-3. [Encoder] [Entrée du raccourci] → Base64
-4. [Dictionnaire] → ajouter :
-     "message" : "add: [Nom]"
-     "content" : [Résultat encodé]
-5. [Obtenir le contenu de l'URL]
-     URL     : https://api.github.com/repos/t2ym5u/reading-pipeline/contents/library/[Nom]
-     Méthode : PUT
-     En-têtes :
-       Authorization  → Bearer ghp_VOTRE_TOKEN
-       Content-Type   → application/json
-     Corps : [Dictionnaire de l'étape 4]
-6. [Afficher une notification] "✅ EPUB uploadé"
-```
-
-Partager un EPUB depuis Readwise, Fichiers, Mail → "Upload EPUB" → disponible sur la liseuse en ~1 min.
 
 ---
 
