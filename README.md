@@ -194,3 +194,9 @@ The key never appears in the repo or in git history. It lives in GitHub Secrets 
 - Articles behind paywalls or requiring JavaScript won't be extracted
 - Git history may contain unencrypted files from before the secret was set, and EPUBs uploaded through the former `save.html` EPUB form (committed readable, encrypted afterwards)
 - The opdsdir KOReader plugin is not stable and only tested on Kobo
+
+---
+
+## License
+
+[MIT](LICENSE)
